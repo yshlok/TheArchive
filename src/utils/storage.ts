@@ -1,3 +1,4 @@
+import { TIERS } from '../constants/archive';
 import type {
   ArchiveStateMap,
   FolderKey,
@@ -9,6 +10,7 @@ import type {
 
 const STORAGE_KEY = 'absoluteCinemaState';
 const UI_PREFS_KEY = 'theArchivePrefs';
+const VALID_TIERS = new Set<string>(TIERS.map((t) => t.id));
 
 export interface UiPreferences {
   lastCategory?: string;
@@ -27,12 +29,37 @@ function stripExt(name: string): string {
   return name.replace(/\.[^/.]+$/, '');
 }
 
+export function sanitizeArchiveState(input: unknown): ArchiveStateMap | null {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
+  const sanitized: ArchiveStateMap = {};
+
+  for (const [key, value] of Object.entries(input)) {
+    if (!key || !value || typeof value !== 'object' || Array.isArray(value)) continue;
+    const record = value as Record<string, unknown>;
+    if (record.status !== 'watched' && record.status !== 'unwatched') continue;
+
+    const tier =
+      record.status === 'watched' && typeof record.tier === 'string' && VALID_TIERS.has(record.tier)
+        ? (record.tier as TierId)
+        : null;
+
+    if (record.status === 'watched' && !tier) continue;
+
+    sanitized[key] = {
+      status: record.status,
+      tier,
+      updatedAt: typeof record.updatedAt === 'number' ? record.updatedAt : undefined,
+    };
+  }
+
+  return sanitized;
+}
+
 export function loadArchiveState(): ArchiveStateMap {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return {};
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? (parsed as ArchiveStateMap) : {};
+    return sanitizeArchiveState(JSON.parse(raw)) ?? {};
   } catch {
     return {};
   }

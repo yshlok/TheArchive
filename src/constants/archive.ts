@@ -35,7 +35,6 @@ export interface CategoryConfig {
 export interface TierConfig {
   id: TierId;
   title: string;
-  subtitle: string;
   dotColor: string;
   dotGlow: string;
   hoverBorder: string;
@@ -72,7 +71,6 @@ export const TIERS: TierConfig[] = [
   {
     id: 'absolute-cinema',
     title: 'Absolute Cinema',
-    subtitle: 'S-Tier',
     dotColor: 'bg-amber-400',
     dotGlow: 'shadow-[0_0_10px_rgba(251,191,36,0.65)]',
     hoverBorder: 'hover:border-amber-400/55',
@@ -83,7 +81,6 @@ export const TIERS: TierConfig[] = [
   {
     id: 'peak-fiction',
     title: 'Peak Fiction',
-    subtitle: 'A-Tier',
     dotColor: 'bg-violet-400',
     dotGlow: 'shadow-[0_0_10px_rgba(167,139,250,0.65)]',
     hoverBorder: 'hover:border-violet-400/55',
@@ -94,7 +91,6 @@ export const TIERS: TierConfig[] = [
   {
     id: 'watchable',
     title: 'Watchable',
-    subtitle: 'B-Tier',
     dotColor: 'bg-sky-400',
     dotGlow: 'shadow-[0_0_10px_rgba(56,189,248,0.6)]',
     hoverBorder: 'hover:border-sky-400/55',
@@ -105,7 +101,6 @@ export const TIERS: TierConfig[] = [
   {
     id: 'waste-of-time',
     title: 'Waste Of Time',
-    subtitle: 'D-Tier',
     dotColor: 'bg-rose-400',
     dotGlow: 'shadow-[0_0_10px_rgba(251,113,133,0.6)]',
     hoverBorder: 'hover:border-rose-400/55',

@@ -25,10 +25,9 @@ import { formatPosterTitle, getPlacementLabel } from '../utils/format';
 import {
   applyPosterPlacement,
   getPosterPlacement,
-  getPosterRecord,
   loadArchiveState,
   loadUiPrefs,
-  makeItemKey,
+  sanitizeArchiveState,
   saveArchiveState,
   saveUiPrefs,
 } from '../utils/storage';
@@ -109,6 +108,7 @@ export function useArchiveState() {
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const undoStackRef = useRef<UndoEntry[]>([]);
   const toastTimerRef = useRef<number | null>(null);
+  const menuReturnFocusRef = useRef<HTMLElement | null>(null);
 
   const activeFolderKey = useMemo(
     () => resolveFolderKey(currentCategory, currentRegion, currentAnimatedSub, currentAnimeSub),
@@ -219,6 +219,14 @@ export function useArchiveState() {
     }, 3400);
   }, []);
 
+  const dismissToast = useCallback(() => {
+    if (toastTimerRef.current) {
+      window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+    setToast(null);
+  }, []);
+
   const movePoster = useCallback(
     (folderKey: FolderKey, file: string, target: PlacementId, recordUndo = true) => {
       if (manualWatchlistOverride === null && watchlistVisible) {
@@ -260,23 +268,23 @@ export function useArchiveState() {
 
   const selectCategory = useCallback((category: CategoryId) => {
     setCurrentCategory(category);
-    setContextMenu((prev) => ({ ...prev, isOpen: false }));
+    setContextMenu((prev) => (prev.isOpen ? { ...prev, isOpen: false } : prev));
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
   const selectRegion = useCallback((region: RegionId) => {
     setCurrentRegion(region);
-    setContextMenu((prev) => ({ ...prev, isOpen: false }));
+    setContextMenu((prev) => (prev.isOpen ? { ...prev, isOpen: false } : prev));
   }, []);
 
   const selectAnimatedSub = useCallback((sub: AnimatedSubId) => {
     setCurrentAnimatedSub(sub);
-    setContextMenu((prev) => ({ ...prev, isOpen: false }));
+    setContextMenu((prev) => (prev.isOpen ? { ...prev, isOpen: false } : prev));
   }, []);
 
   const selectAnimeSub = useCallback((sub: AnimeSubId) => {
     setCurrentAnimeSub(sub);
-    setContextMenu((prev) => ({ ...prev, isOpen: false }));
+    setContextMenu((prev) => (prev.isOpen ? { ...prev, isOpen: false } : prev));
   }, []);
 
   const toggleWatchlist = useCallback(() => {
@@ -287,19 +295,26 @@ export function useArchiveState() {
   }, [folderStats.watched, folderStats.unwatched]);
 
   const openContextMenu = useCallback(
-    (clientX: number, clientY: number, folderKey: FolderKey, file: string) => {
-      const menuWidth = 232;
-      const menuHeight = 270;
+    (
+      clientX: number,
+      clientY: number,
+      folderKey: FolderKey,
+      file: string,
+      returnFocusEl?: HTMLElement | null,
+    ) => {
+      menuReturnFocusRef.current = returnFocusEl ?? null;
+      const menuWidth = 224;
+      const menuHeight = 256;
       const padding = 14;
 
       const x =
         clientX + menuWidth > window.innerWidth
           ? Math.max(padding, window.innerWidth - menuWidth - padding)
-          : clientX;
+          : Math.max(padding, clientX);
       const y =
         clientY + menuHeight > window.innerHeight
           ? Math.max(padding, window.innerHeight - menuHeight - padding)
-          : clientY;
+          : Math.max(padding, clientY);
 
       setContextMenu({
         isOpen: true,
@@ -312,8 +327,23 @@ export function useArchiveState() {
     [],
   );
 
-  const closeContextMenu = useCallback(() => {
+  const closeContextMenu = useCallback((restoreFocus = false) => {
     setContextMenu((prev) => (prev.isOpen ? { ...prev, isOpen: false } : prev));
+    if (restoreFocus && menuReturnFocusRef.current?.isConnected) {
+      const el = menuReturnFocusRef.current;
+      requestAnimationFrame(() => el.focus());
+    }
+    if (!restoreFocus) {
+      menuReturnFocusRef.current = null;
+    }
+  }, []);
+
+  const handleDragStartItem = useCallback((folderKey: FolderKey, file: string) => {
+    setDraggedItem({ folderKey, file });
+  }, []);
+
+  const handleDragEndItem = useCallback(() => {
+    setDraggedItem(null);
   }, []);
 
   const exportBackup = useCallback(() => {
@@ -341,12 +371,18 @@ export function useArchiveState() {
       reader.onload = () => {
         try {
           const parsed = JSON.parse(String(reader.result || '{}'));
-          const next = parsed?.state && typeof parsed.state === 'object' ? parsed.state : parsed;
-          if (!next || typeof next !== 'object') return;
-          setArchiveState(next as ArchiveStateMap);
+          const candidate =
+            parsed?.state && typeof parsed.state === 'object' ? parsed.state : parsed;
+          const sanitized = sanitizeArchiveState(candidate);
+          if (!sanitized) {
+            showToast('Import Failed', 'Invalid backup format', false);
+            return;
+          }
+          setArchiveState(sanitized);
+          undoStackRef.current = [];
           showToast('Archive Backup', 'Restored successfully', false);
         } catch {
-          showToast('Import Failed', 'Invalid JSON file', false);
+          showToast('Import Failed', 'Could not read JSON file', false);
         }
       };
       reader.readAsText(file);
@@ -360,11 +396,6 @@ export function useArchiveState() {
     showToast('All Rankings', 'Reset to Watchlist', false);
   }, [showToast]);
 
-  const getRecord = useCallback(
-    (folderKey: FolderKey, file: string) => getPosterRecord(archiveState, folderKey, file),
-    [archiveState],
-  );
-
   const getPlacement = useCallback(
     (folderKey: FolderKey, file: string) => getPosterPlacement(archiveState, folderKey, file),
     [archiveState],
@@ -373,7 +404,7 @@ export function useArchiveState() {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        closeContextMenu();
+        closeContextMenu(true);
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         const activeTag = document.activeElement?.tagName.toLowerCase();
@@ -383,12 +414,20 @@ export function useArchiveState() {
         }
       }
     };
+
+    const clearInterruptedDrag = () => setDraggedItem(null);
+
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener('blur', clearInterruptedDrag);
+    window.addEventListener('dragend', clearInterruptedDrag);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('blur', clearInterruptedDrag);
+      window.removeEventListener('dragend', clearInterruptedDrag);
+    };
   }, [closeContextMenu, undoLastMove]);
 
   return {
-    manifest,
     tiers: TIERS,
     tone,
     setTone,
@@ -405,9 +444,8 @@ export function useArchiveState() {
     watchlistVisible,
     contextMenu,
     draggedItem,
-    setDraggedItem,
     toast,
-    dismissToast: () => setToast(null),
+    dismissToast,
     selectCategory,
     selectRegion,
     selectAnimatedSub,
@@ -415,13 +453,13 @@ export function useArchiveState() {
     toggleWatchlist,
     openContextMenu,
     closeContextMenu,
+    handleDragStartItem,
+    handleDragEndItem,
     movePoster,
     undoLastMove,
     exportBackup,
     importBackup,
     resetAllRankings,
-    getRecord,
     getPlacement,
-    makeItemKey,
   };
 }

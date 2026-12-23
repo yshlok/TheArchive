@@ -1,4 +1,4 @@
-import { useState, type DragEvent, type MouseEvent } from 'react';
+import { memo, useState, type DragEvent, type MouseEvent } from 'react';
 import type { FolderKey, PlacementId } from '../types/archive';
 import { PosterCard } from './PosterCard';
 
@@ -9,13 +9,18 @@ interface WatchlistSectionProps {
   totalFolderFiles: number;
   searchQuery: string;
   isDraggingAny: boolean;
-  onContextMenu: (e: MouseEvent<HTMLElement>, folderKey: FolderKey, file: string) => void;
+  onContextMenu: (
+    e: MouseEvent<HTMLElement>,
+    folderKey: FolderKey,
+    file: string,
+    returnFocusEl?: HTMLElement | null,
+  ) => void;
   onDragStartItem: (folderKey: FolderKey, file: string) => void;
   onDragEndItem: () => void;
   onDropPoster: (target: PlacementId) => void;
 }
 
-export function WatchlistSection({
+export const WatchlistSection = memo(function WatchlistSection({
   visible,
   folderKey,
   files,
@@ -35,7 +40,11 @@ export function WatchlistSection({
     if (!isDragOver) setIsDragOver(true);
   };
 
-  const handleDragLeave = () => setIsDragOver(false);
+  const handleDragLeave = (e: DragEvent<HTMLElement>) => {
+    if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+      setIsDragOver(false);
+    }
+  };
 
   const handleDrop = (e: DragEvent<HTMLElement>) => {
     e.preventDefault();
@@ -45,6 +54,8 @@ export function WatchlistSection({
 
   return (
     <section
+      id="watchlist-region"
+      aria-label="Watchlist"
       aria-hidden={!visible}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
@@ -72,9 +83,9 @@ export function WatchlistSection({
               ))}
             </div>
           ) : totalFolderFiles === 0 ? (
-            <p className="py-5 text-xs text-zinc-500">Nothing in this watchlist yet.</p>
+            <p className="py-5 text-xs text-zinc-400">Nothing in this watchlist yet.</p>
           ) : (
-            <p className="py-5 text-xs text-zinc-500">
+            <p className="py-5 text-xs text-zinc-400">
               {searchQuery
                 ? `No matching posters for "${searchQuery}".`
                 : isDraggingAny
@@ -86,4 +97,4 @@ export function WatchlistSection({
       </div>
     </section>
   );
-}
+});

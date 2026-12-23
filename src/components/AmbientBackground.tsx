@@ -31,9 +31,9 @@ interface Ripple {
 }
 
 /**
- * Lightweight 60fps 2D canvas background inspired by the user's Portfolio:
- * pure black void with floating twinkling particles, subtle pointer parallax,
- * faint ambient horizon glow, and soft click ripples.
+ * Lightweight 60fps 2D canvas background: pure black void with floating
+ * twinkling particles, subtle pointer parallax, faint glow, and click ripples.
+ * Pauses automatically when the tab is hidden or reduced motion is preferred.
  */
 export function AmbientBackground({ tone }: { tone: ToneId }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -49,7 +49,7 @@ export function AmbientBackground({ tone }: { tone: ToneId }) {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
     let raf = 0;
     let w = (canvas.width = window.innerWidth);
     let h = (canvas.height = window.innerHeight);
@@ -88,21 +88,20 @@ export function AmbientBackground({ tone }: { tone: ToneId }) {
     };
 
     const onDown = (e: PointerEvent) => {
-      ripples.push({ x: e.clientX, y: e.clientY, r: 6, alpha: 0.28 });
+      if (!motionQuery.matches) {
+        ripples.push({ x: e.clientX, y: e.clientY, r: 6, alpha: 0.28 });
+      }
     };
 
-    window.addEventListener('resize', onResize, { passive: true });
-    window.addEventListener('pointermove', onMove, { passive: true });
-    window.addEventListener('pointerdown', onDown, { passive: true });
-
-    const draw = () => {
+    const drawFrame = () => {
       const accent = TONE_ACCENT_HEX[toneRef.current];
+      const reduced = motionQuery.matches;
+
       pointer.x += (pointer.tx - pointer.x) * 0.05;
       pointer.y += (pointer.ty - pointer.y) * 0.05;
 
       ctx.clearRect(0, 0, w, h);
 
-      // Subtle atmospheric glow following pointer gently
       const glowRadius = Math.max(w, h) * 0.42;
       const glow = ctx.createRadialGradient(
         pointer.x,
@@ -123,7 +122,7 @@ export function AmbientBackground({ tone }: { tone: ToneId }) {
 
       for (let i = 0; i < particles.length; i++) {
         const p = particles[i];
-        if (!prefersReduced) {
+        if (!reduced) {
           p.x += p.vx;
           p.y += p.vy;
           p.phase += p.twinkleSpeed;
@@ -148,7 +147,6 @@ export function AmbientBackground({ tone }: { tone: ToneId }) {
       }
       ctx.globalAlpha = 1;
 
-      // Soft click sonar ripples
       for (let i = ripples.length - 1; i >= 0; i--) {
         const rp = ripples[i];
         rp.r += 3.6;
@@ -163,18 +161,42 @@ export function AmbientBackground({ tone }: { tone: ToneId }) {
       }
       ctx.globalAlpha = 1;
 
-      if (!prefersReduced) {
-        raf = requestAnimationFrame(draw);
+      if (!reduced && !document.hidden) {
+        raf = requestAnimationFrame(drawFrame);
       }
     };
 
-    raf = requestAnimationFrame(draw);
+    const startLoop = () => {
+      cancelAnimationFrame(raf);
+      if (motionQuery.matches) {
+        drawFrame();
+      } else if (!document.hidden) {
+        raf = requestAnimationFrame(drawFrame);
+      }
+    };
+
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        cancelAnimationFrame(raf);
+      } else {
+        startLoop();
+      }
+    };
+
+    startLoop();
+    window.addEventListener('resize', onResize, { passive: true });
+    window.addEventListener('pointermove', onMove, { passive: true });
+    window.addEventListener('pointerdown', onDown, { passive: true });
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    motionQuery.addEventListener('change', startLoop);
 
     return () => {
       cancelAnimationFrame(raf);
       window.removeEventListener('resize', onResize);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerdown', onDown);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      motionQuery.removeEventListener('change', startLoop);
     };
   }, []);
 
